@@ -101,6 +101,7 @@ jobs:
     env:
       TARGET_SHA: ${{ needs.resolve.outputs.sha }}
       STATUS_CONTEXT: ${{ github.workflow }} / Install vcpkg Dependencies (${{ matrix.arch }})
+      TRIPLET: ${{ matrix.triplet }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -144,6 +145,22 @@ jobs:
           exit 1
         } else {
           Write-Verbose -Verbose "LibreSSL versions match: $libresslVersionJson"
+        }
+
+    # Apply the same triplet to both jobs so their vcpkg binary cache keys match.
+    - &libfido2_msvc
+      name: Configure libfido2 1.17.0 for MSVC 14.52
+      working-directory: contrib/win32/openssh
+      run: |
+        $manifest = Get-Content -Raw vcpkg.json | ConvertFrom-Json
+        if ($manifest.overrides.Where({ $_.name -eq 'libfido2' }).version -eq '1.17.0') {
+          # u2f.c serializes only the fixed header of attcred_raw; the key handle follows separately.
+          Add-Content "vcpkg_triplets/$env:TRIPLET.cmake" -Value @'
+
+        if(PORT STREQUAL "libfido2")
+            string(APPEND VCPKG_C_FLAGS " /wd4815")
+        endif()
+        '@
         }
 
     - name: Install and bootstrap vcpkg
@@ -213,6 +230,7 @@ jobs:
       TARGET_SHA: ${{ needs.resolve.outputs.sha }}
       STATUS_CONTEXT: ${{ github.workflow }} / Build Package (${{ matrix.package }})
       NATIVE_ARCH: ${{ matrix.package == 'x86' && 'x86' || 'x64' }}
+      TRIPLET: ${{ matrix.package == 'x86' && 'x86-custom' || 'x64-custom' }}
       CONFIGURATION: ${{ matrix.package == 'Coverage-x64' && 'Debug' || 'Release' }}
     runs-on: windows-latest
     strategy:
@@ -235,6 +253,8 @@ jobs:
     - uses: actions/checkout@v4
       with:
         ref: ${{ needs.resolve.outputs.sha }}
+
+    - *libfido2_msvc
 
     - name: Install and bootstrap vcpkg
       run: |
